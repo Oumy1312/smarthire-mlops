@@ -1,10 +1,10 @@
 # SmartHire — relevé GitHub Actions
 
-Relevé du 23/12/2026 à 17:52 UTC. Les statuts en cours correspondent à cet instant.
+Relevé du 23/12/2026 à 17:54 UTC. Les statuts en cours correspondent à cet instant.
 
 | Exécution | Version | Résultat | Étapes |
 |---|---|---|---|
-| [Monitoring Azure #5](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51399407737) | 9fcf026 | in_progress | [verify](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51399407737/job/158814508759) in_progress |
+| [Monitoring Azure #5](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51399407737) | 9fcf026 | success | [verify](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51399407737/job/158814508759) success |
 | [SmartHire MLOps CI-CD #6](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523) | 9fcf026 | success | [quality](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158808927101) success · [tests](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158808927726) success · [sonarqube](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158810023600) success · [training](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158811786681) success · [performance](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158812751823) success · [deploy](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158813349966) success |
 | [Monitoring Azure #4](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809411) | 9fcf026 | success | [verify](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809411/job/158808926435) success |
 | [Tests #10](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809386) | 9fcf026 | success | [backend](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809386/job/158808925795) success |
@@ -35,3 +35,8 @@ Relevé du 23/12/2026 à 17:52 UTC. Les statuts en cours correspondent à cet in
 |---|---|---|
 | LogisticRegression | 0.9973 | 0.9931 |
 | RandomForest | 0.9835 | 0.9573 |
+
+## Vérification après livraison
+
+Prometheus rapporte up = 1. Grafana a chargé 8 panneaux et 3 règles.
+[Contrôle des métriques et du tableau de bord](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51399407737).
