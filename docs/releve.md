@@ -1,12 +1,12 @@
 # SmartHire — relevé GitHub Actions
 
-Relevé du 23/12/2026 à 17:44 UTC. Les statuts en cours correspondent à cet instant.
+Relevé du 23/12/2026 à 17:48 UTC. Les statuts en cours correspondent à cet instant.
 
 | Exécution | Version | Résultat | Étapes |
 |---|---|---|---|
-| [SmartHire MLOps CI-CD #6](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523) | 9fcf026 | in_progress | [quality](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158808927101) success · [tests](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158808927726) in_progress |
+| [SmartHire MLOps CI-CD #6](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523) | 9fcf026 | in_progress | [quality](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158808927101) success · [tests](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158808927726) success · [sonarqube](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158810023600) success · [training](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523/job/158811786681) in_progress |
 | [Monitoring Azure #4](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809411) | 9fcf026 | success | [verify](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809411/job/158808926435) success |
-| [Tests #10](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809386) | 9fcf026 | in_progress | [backend](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809386/job/158808925795) in_progress |
+| [Tests #10](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809386) | 9fcf026 | success | [backend](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809386/job/158808925795) success |
 | [Monitoring Azure #3](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51377630701) | 478d0f2 | skipped | [verify](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51377630701/job/158738837762) skipped |
 | [Monitoring Azure #2](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51374938187) | 478d0f2 | skipped | [verify](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51374938187/job/158729294862) skipped |
 | [Tests #6](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51374354824) | 478d0f2 | success | [backend](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51374354824/job/158727248792) success |
