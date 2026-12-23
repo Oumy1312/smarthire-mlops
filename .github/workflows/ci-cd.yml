@@ -40,9 +40,7 @@ jobs:
         working-directory: backend
         run: |
           python -m pytest -v \
-            --cov=app.main \
-            --cov=app.routers.predict \
-            --cov=app.ml.labels \
+            --cov=app \
             --cov-report=xml \
             --junitxml=pytest-report.xml
       - name: Rapports de tests
@@ -65,11 +63,36 @@ jobs:
         with:
           name: test-reports
           path: backend
-      - name: Analyse et Quality Gate obligatoires
-        uses: SonarSource/sonarqube-scan-action@v5
+      - name: Préparer SonarQube sur le runner si aucun serveur externe
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          HOST: ${{ secrets.SONAR_HOST_URL }}
+          TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [[ -n "$HOST" || -n "$TOKEN" ]]; then
+            [[ -n "$HOST" && -n "$TOKEN" ]]
+          else
+            HOST=http://127.0.0.1:9000
+            sudo sysctl -w vm.max_map_count=524288
+            docker run -d --name sonar -p 127.0.0.1:9000:9000 sonarqube:community
+            for attempt in {1..60}; do
+              if curl -fs "$HOST/api/system/status" | jq -e '.status == "UP"' >/dev/null; then
+                break
+              fi
+              sleep 5
+            done
+            password="Sq9!$(openssl rand -hex 16)"
+            echo "::add-mask::$password"
+            curl -fsS -u admin:admin -X POST "$HOST/api/users/change_password"               --data-urlencode login=admin --data-urlencode previousPassword=admin               --data-urlencode "password=$password"
+            TOKEN=$(curl -fsS -u "admin:$password" -X POST "$HOST/api/user_tokens/generate"               -d name=ci | jq -er .token)
+            echo "::add-mask::$TOKEN"
+          fi
+          echo "SONAR_HOST_URL=$HOST" >> "$GITHUB_ENV"
+          echo "SONAR_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+      - name: Analyse et Quality Gate obligatoires
+        uses: SonarSource/sonarqube-scan-action@v6
+      - name: Terminer la session locale
+        if: always()
+        run: docker rm -f sonar 2>/dev/null || true
 
   training:
     needs: sonarqube
