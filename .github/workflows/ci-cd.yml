@@ -230,13 +230,9 @@ jobs:
         env:
           APP_URL: ${{ steps.target.outputs.url }}
         run: |
-          curl --fail \
-            --retry 30 \
-            --retry-all-errors \
-            --retry-delay 10 \
-            "$APP_URL/health"
-          curl --fail "$APP_URL/metrics"
-          curl --fail \
-            -X POST "$APP_URL/predict" \
-            -H "Content-Type: application/json" \
-            -d "{\"technical\":0.82,\"experience\":0.70,\"education\":0.80,\"soft\":0.60,\"semantic\":0.55,\"missing_required\":0}"
+          curl -fsS --max-time 100 --retry 12 --retry-all-errors --retry-delay 10 "$APP_URL/health" | jq -e '.status=="ok"'
+          for missing in 0 1; do
+            payload=$(jq -n --argjson n "$missing" '{technical:1,experience:1,education:1,soft:1,semantic:1,missing_required:$n}')
+            curl -fsS --json "$payload" "$APP_URL/predict" | jq -e ".prediction == (1 - $missing)"
+          done
+          curl -fsS "$APP_URL/metrics" | grep '^smarthire_predictions_total'
