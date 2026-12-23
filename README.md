@@ -62,6 +62,23 @@ npm run dev -- --host 127.0.0.1 --port 5173
 
 Ouvrir [http://127.0.0.1:5173](http://127.0.0.1:5173). L'interface appelle l'API via `/api`, qui est transmis à `http://127.0.0.1:8000`.
 
+## Valider l'application complète sur un seul port
+
+Depuis la racine du dépôt, avec les dépendances backend installées et l'environnement Python activé :
+
+```bash
+cd frontend
+npm ci
+npm run build
+cd ../backend
+python -m uvicorn app.web:app --host 127.0.0.1 --port 8080
+```
+
+Ouvrir [l'interface](http://127.0.0.1:8080), une [page React directe](http://127.0.0.1:8080/connexion) ou [Swagger](http://127.0.0.1:8080/docs).
+Le frontend utilise `/api` sur la même origine. Les URL historiques `/health`, `/predict` et `/metrics` restent accessibles. `/predict` nécessite toujours le modèle entraîné `backend/model.joblib`.
+
+Pour le futur paquet Azure, inclure le backend complet, le modèle et le build React. Par défaut, le serveur lit `frontend/dist` à côté de `backend` ; définir `FRONTEND_DIST` si le build est empaqueté ailleurs. Configurer `DATABASE_URL` et `DATA_DIR` pour conserver la base et les CV entre redémarrages, ainsi qu'un `JWT_SECRET` stable via la configuration de l'hébergeur. Ce mode ne remplace ni le lancement de développement ni le déploiement actuel de `app.inference:app`.
+
 ## Options
 
 La similarité est lexicale par défaut. Pour le modèle multilingue MiniLM, installer les paquets facultatifs puis lancer l'API avec la variable correspondante :

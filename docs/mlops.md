@@ -63,6 +63,76 @@ Le [troisième pipeline](https://github.com/Oumy1312/smarthire-mlops/actions/run
 
 Le workflow Monitoring Azure démarre après un pipeline réussi. Il lance Docker Compose sur un runner temporaire, soumet deux profils synthétiques puis vérifie les deux classes, la disponibilité, le tableau Grafana et les trois règles. Les fichiers JSON figurent dans monitoring-evidence. La supervision continue nécessite de laisser tourner la pile Docker. Les alertes concernent une indisponibilité de 1 minute, un P95 supérieur à 500 ms pendant 2 minutes ou plus de 5 % d’erreurs serveur pendant 2 minutes.
 
+### Livraison de l'application complète sur l'App Service existant
+
+Le workflow assemble à la racine du paquet `app/`, `model.joblib`,
+`requirements.txt`, `constraints.txt` et `frontend/dist/`. GitHub Actions
+compile React avec Node.js 22 ; Azure n'a pas besoin de Node.js au démarrage.
+Oryx installe les dépendances Python du paquet. Les versions des bibliothèques
+de sérialisation viennent du job d'entraînement. Le paquet complet est testé
+sur Linux/Python 3.11 avant le déploiement, puis les mêmes smoke tests sont
+exécutés sur l'URL Azure. La connexion OIDC reste limitée à `main`.
+
+Avant d'autoriser la livraison, la propriétaire configure **l'application Linux
+existante** dans le portail :
+
+| Paramètre | Valeur |
+| --- | --- |
+| Pile du runtime | Python 3.11 (`PYTHON|3.11`) pour correspondre au pipeline |
+| `SCM_DO_BUILD_DURING_DEPLOYMENT` | `true` pour installer les dépendances avec Oryx |
+| `WEBSITE_RUN_FROM_PACKAGE` | Non défini pour le déploiement ZIP avec build Oryx |
+| `DATABASE_URL` | `sqlite:////home/smarthire.db` |
+| `DATA_DIR` | `/home/smarthire-data` ; le backend crée le sous-dossier des CV |
+| `FRONTEND_DIST` | `frontend/dist`, relatif à la racine du paquet ; ne pas le fixer à `/home/site/wwwroot` |
+| `JWT_SECRET` | Secret aléatoire stable (par exemple 32 octets générés localement), enregistré uniquement dans les paramètres de l'app |
+
+Conserver le même secret pour les redéploiements, car il protège aussi les CV
+chiffrés. Sauvegarder la base et les CV ensemble. Le répertoire de code Oryx
+peut se trouver sous `/tmp` ; les données persistantes restent sous `/home`.
+Le workflow définit la commande de démarrage
+`python -m uvicorn app.web:app --host 0.0.0.0 --port 8000`.
+
+Vérifications **en lecture seule**, à effectuer au moment de la livraison :
+
+```bash
+az webapp list-runtimes --os-type linux --runtime python --output table
+az webapp config show -g rg-smarthire-mlops -n "<nom-app-existante>" --query linuxFxVersion -o tsv
+```
+
+Une fois la propriétaire d'accord et les paramètres vérifiés, pousser la branche
+et ouvrir une PR vers `main`. La fusion autorisée déclenchera le workflow de
+production ; un lancement manuel depuis la branche seule ne déploie pas.
+
+```bash
+git status --short --branch
+git add .github/workflows/ci-cd.yml performance/smoke_web.py docs/mlops.md
+git add README.md backend/app/main.py backend/app/application.py backend/app/web.py backend/tests/test_web.py
+git commit -m "Prepare the full SmartHire Azure release"
+git push -u origin feature/full-azure-deployment
+gh pr create --base main --head feature/full-azure-deployment
+gh run watch <id-execution-main> --exit-status
+python performance/smoke_web.py "https://<nom-app-existante>.azurewebsites.net"
+```
+
+En cas de repli, remettre la commande
+`python -m uvicorn app.inference:app --host 0.0.0.0 --port 8000`
+sur le paquet complet, ou restaurer le dernier paquet inference validé si
+l'installation du paquet complet a échoué. Ce repli ne sert ni React ni les comptes.
+
+**Limites F1.** Le plan est partagé, sans mise à l'échelle, avec 60 minutes
+CPU par jour et 1 Go de stockage. Le démarrage à froid, la mémoire des
+dépendances NLP et l'espace occupé par l'installation et les CV sont à mesurer
+sur l'app réelle ; le JMeter du runner ne garantit pas la performance sur F1.
+`pytesseract` n'installe ni le binaire Tesseract ni ses langues. Oryx ne les
+fournit pas via pip : vérifier `command -v tesseract` et
+`tesseract --list-langs` (dont `fra` et `eng`) depuis l'environnement Azure si accessible.
+Sans ces prérequis, utiliser des PDF avec couche texte ; la lecture des PDF
+scannés n'est pas validée sur F1. Garder le mode d'embedding par défaut `hash`
+pour éviter le coût d'un modèle supplémentaire.
+
+Références : [configuration Python/Oryx](https://learn.microsoft.com/azure/app-service/configure-language-python)
+et [quotas App Service](https://learn.microsoft.com/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-app-service-limits).
+
 ## Expériences du chapitre 16
 
 Le [workflow isolé](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51373811561) exécute les six expériences négatives dans des environnements jetables. Les modifications sont temporaires et les contrôles doivent signaler précisément la faute attendue. Cette adaptation regroupe les essais dans une seule exécution au lieu de publier six versions défectueuses sur la branche de livraison.
