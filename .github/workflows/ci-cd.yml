@@ -195,7 +195,7 @@ jobs:
 
   deploy:
     needs: performance
-    if: ${{ vars.AZURE_WEBAPP_NAME != '' && vars.AZURE_WEBAPP_URL != '' }}
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -206,21 +206,28 @@ jobs:
         with:
           name: application
           path: release
+      - uses: actions/checkout@v4
+        with:
+          path: config
+          sparse-checkout: .github
+      - name: Azure OIDC
+        id: target
+        run: jq -r 'to_entries[] | "\(.key)=\(.value)"' config/.github/azure.json >> "$GITHUB_OUTPUT"
       - name: Connexion Azure
         uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ steps.target.outputs.clientId }}
+          tenant-id: ${{ steps.target.outputs.tenantId }}
+          subscription-id: ${{ steps.target.outputs.subscriptionId }}
       - name: Déployer
         uses: azure/webapps-deploy@v3
         with:
-          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          app-name: ${{ steps.target.outputs.name }}
           package: release
-          startup-command: python -m uvicorn app.inference:app --host 0.0.0.0 --port 8000
+          resource-group-name: rg-smarthire-mlops
       - name: Smoke tests
         env:
-          APP_URL: ${{ vars.AZURE_WEBAPP_URL }}
+          APP_URL: ${{ steps.target.outputs.url }}
         run: |
           curl --fail \
             --retry 30 \

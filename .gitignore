@@ -30,3 +30,5 @@ pytest-report.xml
 .sonar-*
 jmeter-report/
 performance/resultats/
+
+.azure-sdk/
