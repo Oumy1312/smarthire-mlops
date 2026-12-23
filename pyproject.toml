@@ -1,0 +1,17 @@
+[tool.black]
+line-length = 88
+extend-exclude = '''
+/(
+    frontend
+  | \\.venv
+  | release
+  | jmeter-report
+)/
+'''
+
+[tool.ruff]
+line-length = 88
+extend-exclude = ["frontend", ".venv", "release", "jmeter-report"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

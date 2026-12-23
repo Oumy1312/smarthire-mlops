@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: smarthire-api
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - "host.docker.internal:8000"
+
+  # Après le déploiement Azure, remplacer l'hôte puis retirer le commentaire.
+  # - job_name: smarthire-api-azure
+  #   scheme: https
+  #   metrics_path: /metrics
+  #   static_configs:
+  #     - targets:
+  #         - "VOTRE-HOTE-AZURE.azurewebsites.net"

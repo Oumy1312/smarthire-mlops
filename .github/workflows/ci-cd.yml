@@ -1,0 +1,211 @@
+name: SmartHire MLOps CI-CD
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smarthire-production
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Installer Ruff et Black
+        run: pip install ruff black
+      - name: Ruff
+        run: ruff check backend/app/ml backend/app/inference.py backend/app/metrics_memory.py backend/app/routers/predict.py backend/app/main.py backend/tests/test_predict.py performance/check_results.py performance/run_scenarios.py
+      - name: Black
+        run: black --check backend/app/ml backend/app/inference.py backend/app/metrics_memory.py backend/app/routers/predict.py backend/app/main.py backend/tests/test_predict.py performance/check_results.py performance/run_scenarios.py
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Dépendances
+        run: pip install -r backend/requirements-dev.txt
+      - name: Pytest
+        working-directory: backend
+        run: |
+          python -m pytest -v \
+            --cov=app.main \
+            --cov=app.routers.predict \
+            --cov=app.ml.labels \
+            --cov-report=xml \
+            --junitxml=pytest-report.xml
+      - name: Rapports de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            backend/coverage.xml
+            backend/pytest-report.xml
+
+  sonarqube:
+    needs: [quality, tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-reports
+          path: backend
+      - name: Analyse et Quality Gate obligatoires
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+  training:
+    needs: sonarqube
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Dépendances
+        run: pip install -r backend/requirements-dev.txt
+      - name: Entraîner et valider le modèle
+        working-directory: backend
+        run: python -m app.ml.train
+      - name: Modèle retenu
+        uses: actions/upload-artifact@v4
+        with:
+          name: trained-model
+          path: backend/model.joblib
+      - name: Suivi MLflow
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlflow-reports
+          path: |
+            backend/mlflow.db
+            backend/mlruns/
+
+  performance:
+    needs: training
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Dépendances
+        run: pip install -r backend/requirements-inference.txt
+      - name: Modèle validé
+        uses: actions/download-artifact@v4
+        with:
+          name: trained-model
+          path: backend
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Installer JMeter
+        run: |
+          curl -fSL \
+            https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz \
+            -o jmeter.tgz
+          tar -xzf jmeter.tgz
+      - name: Démarrer FastAPI
+        working-directory: backend
+        run: |
+          nohup python -m uvicorn app.inference:app \
+            --host 127.0.0.1 \
+            --port 8000 > ../api.log 2>&1 &
+          for i in {1..40}; do
+            if curl -fs http://127.0.0.1:8000/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat ../api.log
+          exit 1
+      - name: Exécuter JMeter
+        run: |
+          apache-jmeter-5.6.3/bin/jmeter \
+            -n \
+            -t performance/test.jmx \
+            -l results.jtl \
+            -e \
+            -o jmeter-report
+      - name: Valider les performances
+        run: python performance/check_results.py
+      - name: Rapports de performance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-reports
+          path: |
+            results.jtl
+            jmeter-report/
+            api.log
+      - name: Préparer le paquet
+        run: |
+          mkdir release
+          cp -r backend/app release/app
+          python -m pip freeze | grep -Ei "^(scikit-learn|joblib|numpy|scipy)==" > release/constraints.txt
+          cp backend/requirements-inference.txt release/requirements.txt
+          echo "-c constraints.txt" >> release/requirements.txt
+          cp backend/model.joblib release/model.joblib
+      - name: Paquet validé
+        uses: actions/upload-artifact@v4
+        with:
+          name: application
+          path: release/
+
+  deploy:
+    needs: performance
+    if: ${{ vars.AZURE_WEBAPP_NAME != '' && vars.AZURE_WEBAPP_URL != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Paquet validé
+        uses: actions/download-artifact@v4
+        with:
+          name: application
+          path: release
+      - name: Connexion Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Déployer
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          package: release
+          startup-command: python -m uvicorn app.inference:app --host 0.0.0.0 --port 8000
+      - name: Smoke tests
+        env:
+          APP_URL: ${{ vars.AZURE_WEBAPP_URL }}
+        run: |
+          curl --fail \
+            --retry 30 \
+            --retry-all-errors \
+            --retry-delay 10 \
+            "$APP_URL/health"
+          curl --fail "$APP_URL/metrics"
+          curl --fail \
+            -X POST "$APP_URL/predict" \
+            -H "Content-Type: application/json" \
+            -d "{\"technical\":0.82,\"experience\":0.70,\"education\":0.80,\"soft\":0.60,\"semantic\":0.55,\"missing_required\":0}"

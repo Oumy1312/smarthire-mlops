@@ -1,0 +1,5 @@
+# Paquets facultatifs. L'application tourne sans eux.
+# spaCy ajoute un repérage de phrases. MiniLM remplace la similarité lexicale.
+# Pour MiniLM : set SMART_HIRE_EMBEDDER=minilm
+spacy>=3.8
+sentence-transformers>=3.0
