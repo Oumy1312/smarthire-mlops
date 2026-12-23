@@ -2,6 +2,7 @@ name: TP 16 - Controles de rejet
 on:
   push:
     branches: [tp/experiences]
+    paths-ignore: ['monitoring/observation.txt', '.github/workflows/observation.yml']
   workflow_dispatch:
 permissions:
   contents: read

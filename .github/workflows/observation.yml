@@ -1,0 +1,45 @@
+﻿name: TP 16 - Disponibilite Azure
+on:
+  push:
+    branches: [tp/experiences]
+    paths: ['monitoring/observation.txt']
+permissions:
+  contents: read
+jobs:
+  observer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PROM_CONFIG: ./prometheus.azure.yml
+    defaults:
+      run:
+        working-directory: monitoring
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lancer les collecteurs
+        run: |
+          export GRAFANA_PASSWORD=$(openssl rand -hex 20)
+          echo "::add-mask::$GRAFANA_PASSWORD"
+          echo "GRAFANA_PASSWORD=$GRAFANA_PASSWORD" >> "$GITHUB_ENV"
+          docker compose up -d
+      - name: Observer le cycle disponible, indisponible, disponible
+        run: |
+          echo "utc,up,alerte" > mesures.csv
+          phase=0
+          for attempt in {1..60}; do
+            up=$(curl -fsSG http://localhost:9090/api/v1/query --data-urlencode 'query=up{job="smarthire-api"}' | jq -r '.data.result[0].value[1] // "na"' || true)
+            alert=$(curl -fsS -u "admin:$GRAFANA_PASSWORD" http://localhost:3000/api/prometheus/grafana/api/v1/rules | jq -r '[.data.groups[]?.rules[]? | select(.name == "Cible indisponible") | .state][0] // "na"' || true)
+            echo "$(date -u +%FT%TZ),$up,$alert" | tee -a mesures.csv
+            if [[ "$up" == 1 && "$phase" == 0 ]]; then phase=1; fi
+            if [[ "$up" == 0 && "$phase" == 1 ]]; then phase=2; fi
+            if [[ "$up" == 1 && "$phase" == 2 ]]; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: disponibilite
+          path: monitoring/mesures.csv
+      - if: always()
+        run: docker compose down -v
