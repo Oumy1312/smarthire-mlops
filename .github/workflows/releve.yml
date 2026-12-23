@@ -1,4 +1,4 @@
-﻿name: Releve du TP
+name: Releve du TP
 on:
   push:
     branches: [tp/preuves]
@@ -13,6 +13,12 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 51373811561
+          github-token: ${{ github.token }}
+          path: evidence
+          merge-multiple: true
       - name: Recenser les validations du TP
         env:
           GH_TOKEN: ${{ github.token }}

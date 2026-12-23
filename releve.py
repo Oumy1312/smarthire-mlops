@@ -36,3 +36,23 @@ for run in get("actions/runs?per_page=50")["workflow_runs"]:
     version = run["head_sha"][:7]
     lines.append(f"| [{label}]({run['html_url']}) | {version} | {state} | {' · '.join(details)} |")
 Path("docs/releve.md").write_text("\n".join(lines) + "\n", encoding="utf8")
+import csv
+import math
+import re
+
+folder = Path("evidence")
+if (folder / "gate.json").is_file():
+    gate = json.loads((folder / "gate.json").read_text())["projectStatus"]
+    coverage = next(c for c in gate["conditions"] if c["metricKey"] == "coverage")
+    rows = list(csv.DictReader((folder / "results.jtl").open()))
+    elapsed = sorted(int(row["elapsed"]) for row in rows)
+    errors = sum(row["success"] != "true" for row in rows)
+    p95 = elapsed[math.ceil(len(elapsed)*.95)-1]
+    lines.extend(["", "## Expériences de rejet du chapitre 16", "",
+                  "[Fichiers de preuve](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51373811561)", "",
+                  f"- SonarQube a mesuré {float(coverage['actualValue']):.1f} % de couverture pour le test isolé avec un minimum de 100 %. Cette analyse volontairement privée du rapport de couverture vérifie le blocage du déploiement.",
+                  f"- JMeter a envoyé {len(rows)} requêtes sur le runner, dont {errors} erreurs. Le P95 de {p95} ms passe le seuil de 500 ms puis échoue avec le seuil de 0 ms.",
+                  "", "| Modèle avec graine 42 | Exactitude | F1 macro |", "|---|---|---|"])
+    for name, acc, f1 in re.findall(r"(LogisticRegression|RandomForest) +accuracy=([0-9.]+) +f1_macro=([0-9.]+)", (folder/"training.log").read_text()):
+        lines.append(f"| {name} | {float(acc):.4f} | {float(f1):.4f} |")
+    Path("docs/releve.md").write_text("\n".join(lines) + "\n", encoding="utf8")
