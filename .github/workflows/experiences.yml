@@ -1,0 +1,125 @@
+name: TP 16 - Controles de rejet
+on:
+  push:
+    branches: [tp/experiences]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r backend/requirements-dev.txt
+      - name: Ruff, Black et Pytest
+        run: |
+          echo 'import sys' > exemple.py
+          if ruff check exemple.py > ruff.log; then exit 1; fi
+          grep F401 ruff.log
+          echo 'x= 1' > exemple.py
+          if black --check exemple.py 2> black.log; then exit 1; fi
+          grep 'would reformat' black.log
+          echo 'def test_tp(): assert 1 == 0' > exemple.py
+          if python -m pytest exemple.py > pytest.log; then exit 1; fi
+          grep '1 failed' pytest.log
+          rm exemple.py
+      - name: Rejet F1 puis nouvel entrainement
+        working-directory: backend
+        run: |
+          if SMART_HIRE_MIN_F1=1.01 python -m app.ml.train > ../f1.log 2>&1; then exit 1; fi
+          grep 'ValueError: Validation du' ../f1.log
+          test ! -e model.joblib
+          sed -i 's/n_estimators=100/n_estimators=120/' app/ml/train.py
+          python -m app.ml.train | tee ../training.log
+          git restore app/ml/train.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Installer JMeter
+        run: |
+          curl -fSL \
+            https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz \
+            -o jmeter.tgz
+          tar -xzf jmeter.tgz
+      - name: Démarrer FastAPI
+        working-directory: backend
+        run: |
+          nohup python -m uvicorn app.inference:app \
+            --host 127.0.0.1 \
+            --port 8000 > ../api.log 2>&1 &
+          for i in {1..40}; do
+            if curl -fs http://127.0.0.1:8000/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat ../api.log
+          exit 1
+      - name: Exécuter JMeter
+        run: |
+          apache-jmeter-5.6.3/bin/jmeter \
+            -n \
+            -t performance/test.jmx \
+            -l results.jtl \
+            -e \
+            -o jmeter-report
+      - name: JMeter - seuil normal puis impossible
+        run: |
+          python performance/check_results.py | tee jmeter-ok.log
+          if SMART_HIRE_MAX_P95_MS=0 python performance/check_results.py > jmeter-fail.log 2>&1; then exit 1; fi
+          grep 'ValueError: Validation des performances' jmeter-fail.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preuves-rejets
+          path: |
+            *.log
+            results.jtl
+            backend/mlflow.db
+  sonar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Instance locale et seuil de couverture de 100 pour cent
+        run: |
+          HOST=http://127.0.0.1:9000
+          sudo sysctl -w vm.max_map_count=524288
+          docker run -d --name sonar -p 127.0.0.1:9000:9000 sonarqube:community
+          for attempt in {1..60}; do
+            if curl -fs "$HOST/api/system/status" | jq -e '.status == "UP"' >/dev/null; then
+              break
+            fi
+            sleep 5
+          done
+          password="Sq9!$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          curl -fsS -u admin:admin -X POST "$HOST/api/users/change_password"               --data-urlencode login=admin --data-urlencode previousPassword=admin               --data-urlencode "password=$password"
+          TOKEN=$(curl -fsS -u "admin:$password" -X POST "$HOST/api/user_tokens/generate"               -d name=ci | jq -er .token)
+          echo "::add-mask::$TOKEN"
+          echo "SONAR_HOST_URL=$HOST" >> "$GITHUB_ENV"
+          echo "SONAR_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          gate() { curl -fsS -u "$TOKEN:" -X POST "$HOST/api/qualitygates/$1" -d "$2"; }
+          gate create 'name=TP16'
+          gate create_condition 'gateName=TP16&metric=coverage&op=LT&error=100'
+          gate set_as_default 'name=TP16'
+      - uses: SonarSource/sonarqube-scan-action@v6
+        id: scan
+        continue-on-error: true
+      - name: Confirmer le rejet par le Quality Gate
+        run: |
+          test "${{ steps.scan.outcome }}" = failure
+          curl -fsS -u "$SONAR_TOKEN:" "$SONAR_HOST_URL/api/qualitygates/project_status?projectKey=smarthire" > gate.json
+          jq -e '.projectStatus.status == "ERROR" and any(.projectStatus.conditions[]; .metricKey=="coverage" and .status=="ERROR")' gate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preuve-sonar
+          path: gate.json
