@@ -1,0 +1,57 @@
+﻿name: Monitoring Azure
+on:
+  workflow_run:
+    workflows: ["SmartHire MLOps CI-CD"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: monitoring
+    env:
+      PROM_CONFIG: ./prometheus.azure.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start monitoring
+        run: |
+          export GRAFANA_PASSWORD=$(openssl rand -hex 20)
+          echo "::add-mask::$GRAFANA_PASSWORD"
+          echo "GRAFANA_PASSWORD=$GRAFANA_PASSWORD" >> "$GITHUB_ENV"
+          docker compose up -d
+      - name: Check dashboard, alert rules and live predictions
+        run: |
+          url=$(jq -r .url ../.github/azure.json)
+          curl -fsS --retry 6 --retry-all-errors "$url/health"
+          for missing in 0 1; do
+            curl -fsS "$url/predict" -H 'Content-Type: application/json'               -d "{"technical":1,"experience":1,"education":1,"soft":1,"semantic":1,"missing_required":$missing}"               | jq -e ".prediction == (1 - $missing)"
+          done
+          api=http://localhost:3000/api
+          grafana() { curl -fsS -u "admin:$GRAFANA_PASSWORD" "$api/$1"; }
+          for attempt in {1..24}; do
+            if grafana dashboards/uid/smarthire-prod > dashboard.json &&
+              grafana v1/provisioning/alert-rules > rules.json &&
+              jq -e 'length >= 3' rules.json &&
+              curl -fsSG http://localhost:9090/api/v1/query --data-urlencode 'query=smarthire_predictions_total{job="smarthire-api"}' > metrics.json &&
+              jq -e '[.data.result[] | select((.value[1]|tonumber)>0)] | length >= 2' metrics.json; then
+              jq -e '.dashboard.panels | length > 0' dashboard.json
+              curl -fsSG http://localhost:9090/api/v1/query --data-urlencode 'query=up{job="smarthire-api"}' > status.json
+              jq -e '.data.result[0].value[1]=="1"' status.json
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monitoring-evidence
+          path: monitoring/*.json
+      - if: always()
+        run: docker compose down -v

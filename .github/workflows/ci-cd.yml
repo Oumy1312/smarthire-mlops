@@ -2,7 +2,8 @@ name: SmartHire MLOps CI-CD
 
 on:
   push:
-    branches: [master, main]
+    branches: [main]
+    paths-ignore: ['docs/**', 'monitoring/**', '.github/workflows/monitoring.yml', 'README.md']
   workflow_dispatch:
 
 permissions:
