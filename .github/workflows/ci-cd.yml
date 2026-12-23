@@ -24,9 +24,9 @@ jobs:
       - name: Installer Ruff et Black
         run: pip install ruff black
       - name: Ruff
-        run: ruff check backend/app/ml backend/app/inference.py backend/app/metrics_memory.py backend/app/routers/predict.py backend/app/main.py backend/tests/test_predict.py performance/check_results.py performance/run_scenarios.py
+        run: ruff check backend/app/ml backend/app/inference.py backend/app/metrics_memory.py backend/app/routers/predict.py backend/app/main.py backend/tests/test_predict.py performance/check_results.py performance/run_scenarios.py performance/smoke_web.py
       - name: Black
-        run: black --check backend/app/ml backend/app/inference.py backend/app/metrics_memory.py backend/app/routers/predict.py backend/app/main.py backend/tests/test_predict.py performance/check_results.py performance/run_scenarios.py
+        run: black --check backend/app/ml backend/app/inference.py backend/app/metrics_memory.py backend/app/routers/predict.py backend/app/main.py backend/tests/test_predict.py performance/check_results.py performance/run_scenarios.py performance/smoke_web.py
 
   tests:
     runs-on: ubuntu-latest
@@ -108,11 +108,18 @@ jobs:
       - name: Entraîner et valider le modèle
         working-directory: backend
         run: python -m app.ml.train
+      - name: Figer les versions utilisées pour sérialiser le modèle
+        run: |
+          python -m pip freeze | grep -Ei '^(scikit-learn|joblib|numpy|scipy|threadpoolctl)==' > backend/constraints.txt
+          test "$(wc -l < backend/constraints.txt)" -eq 5
       - name: Modèle retenu
         uses: actions/upload-artifact@v4
         with:
           name: trained-model
-          path: backend/model.joblib
+          if-no-files-found: error
+          path: |
+            backend/model.joblib
+            backend/constraints.txt
       - name: Suivi MLflow
         if: always()
         uses: actions/upload-artifact@v4
@@ -130,13 +137,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Dépendances
-        run: pip install -r backend/requirements-inference.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Compiler React
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
       - name: Modèle validé
         uses: actions/download-artifact@v4
         with:
           name: trained-model
           path: backend
+      - name: Préparer le paquet de production
+        run: |
+          mkdir -p release/frontend/dist
+          cp -r backend/app release/app
+          cp -r frontend/dist/. release/frontend/dist/
+          cp backend/model.joblib backend/constraints.txt backend/requirements.txt release/
+          printf '\n-c constraints.txt\n' >> release/requirements.txt
+          test -s release/frontend/dist/index.html
+          test -s release/model.joblib
+      - name: Installer les dépendances du paquet
+        working-directory: release
+        run: python -m pip install -r requirements.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -147,10 +174,16 @@ jobs:
             https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz \
             -o jmeter.tgz
           tar -xzf jmeter.tgz
-      - name: Démarrer FastAPI
-        working-directory: backend
+      - name: Démarrer le paquet complet
+        working-directory: release
+        env:
+          FRONTEND_DIST: frontend/dist
+          PYTHONDONTWRITEBYTECODE: '1'
+          DATABASE_URL: sqlite:///${{ runner.temp }}/smarthire.db
+          DATA_DIR: ${{ runner.temp }}/smarthire-data
         run: |
-          nohup python -m uvicorn app.inference:app \
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          nohup python -m uvicorn app.web:app \
             --host 127.0.0.1 \
             --port 8000 > ../api.log 2>&1 &
           for i in {1..40}; do
@@ -161,6 +194,8 @@ jobs:
           done
           cat ../api.log
           exit 1
+      - name: Smoke tests du paquet
+        run: python performance/smoke_web.py http://127.0.0.1:8000
       - name: Exécuter JMeter
         run: |
           apache-jmeter-5.6.3/bin/jmeter \
@@ -180,14 +215,6 @@ jobs:
             results.jtl
             jmeter-report/
             api.log
-      - name: Préparer le paquet
-        run: |
-          mkdir release
-          cp -r backend/app release/app
-          python -m pip freeze | grep -Ei "^(scikit-learn|joblib|numpy|scipy)==" > release/constraints.txt
-          cp backend/requirements-inference.txt release/requirements.txt
-          echo "-c constraints.txt" >> release/requirements.txt
-          cp backend/model.joblib release/model.joblib
       - name: Paquet validé
         uses: actions/upload-artifact@v4
         with:
@@ -210,7 +237,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: config
-          sparse-checkout: .github
+          sparse-checkout: |
+            .github
+            performance
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Azure OIDC
         id: target
         run: jq -r 'to_entries[] | "\(.key)=\(.value)"' config/.github/azure.json >> "$GITHUB_OUTPUT"
@@ -240,14 +272,10 @@ jobs:
           app-name: ${{ steps.target.outputs.name }}
           package: release
           resource-group-name: rg-smarthire-mlops
-          startup-command: python -m uvicorn app.inference:app --host 0.0.0.0 --port 8000
+          startup-command: python -m uvicorn app.web:app --host 0.0.0.0 --port 8000
       - name: Smoke tests
         env:
           APP_URL: ${{ steps.target.outputs.url }}
         run: |
           curl -fsS --max-time 100 --retry 12 --retry-all-errors --retry-delay 10 "$APP_URL/health" | jq -e '.status=="ok"'
-          for missing in 0 1; do
-            payload=$(jq -n --argjson n "$missing" '{technical:1,experience:1,education:1,soft:1,semantic:1,missing_required:$n}')
-            curl -fsS --json "$payload" "$APP_URL/predict" | jq -e ".prediction == (1 - $missing)"
-          done
-          curl -fsS "$APP_URL/metrics" | grep '^smarthire_predictions_total'
+          python config/performance/smoke_web.py "$APP_URL"
