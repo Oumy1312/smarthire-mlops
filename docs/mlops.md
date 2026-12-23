@@ -63,11 +63,53 @@ Le [troisième pipeline](https://github.com/Oumy1312/smarthire-mlops/actions/run
 
 Le workflow Monitoring Azure démarre après un pipeline réussi. Il lance Docker Compose sur un runner temporaire, soumet deux profils synthétiques puis vérifie les deux classes, la disponibilité, le tableau Grafana et les trois règles. Les fichiers JSON figurent dans monitoring-evidence. La supervision continue nécessite de laisser tourner la pile Docker. Les alertes concernent une indisponibilité de 1 minute, un P95 supérieur à 500 ms pendant 2 minutes ou plus de 5 % d’erreurs serveur pendant 2 minutes.
 
-## Expériences restant à documenter
+## Expériences du chapitre 16
 
-Sur une branche de démonstration isolée, exécuter séparément les essais du chapitre 16 et rétablir le code entre deux essais. Pour chaque essai conserver le commit, le lien du job, son résultat et la version déployée avant et après.
+Le [workflow isolé](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51373811561) exécute les six expériences négatives dans des environnements jetables. Les modifications sont temporaires et les contrôles doivent signaler précisément la faute attendue. Cette adaptation regroupe les essais dans une seule exécution au lieu de publier six versions défectueuses sur la branche de livraison.
 
-- Introduire successivement un import inutilisé, un défaut de formatage et une assertion fausse pour observer Ruff, Black et Pytest.
-- Tester un Quality Gate en échec puis SMART_HIRE_MIN_F1=1.01 dans le job training et SMART_HIRE_MAX_P95_MS=1 dans performance.
-- Rétablir les seuils, vérifier le déploiement et les trois routes, puis modifier le nombre d’arbres et comparer les runs MLflow.
-- Sur la Web App de démonstration, vérifier les courbes sous charge et la détection d’une interruption contrôlée, puis confirmer le retour au vert.
+| Essai | Détection vérifiée |
+|---|---|
+| Import inutilisé | Ruff F401 |
+| Formatage incorrect | Black demande une modification |
+| Assertion fausse | Pytest compte un échec |
+| Couverture minimale de 100 % sans fichier de couverture | Quality Gate en erreur avec 0 % sur cette analyse isolée |
+| F1 exigé de 1,01 | Refus du modèle avant enregistrement |
+| P95 limité à 0 ms | 3 ms mesurées sur le runner, validation refusée |
+
+Le même plan JMeter sur le runner donne 200 requêtes et aucune erreur. Le rapport distingue ces mesures des essais Windows. Les deux environnements utilisent un serveur proche de JMeter, ce qui exclut le temps de transit vers Azure.
+
+La forêt à 120 arbres atteint 0,9573 en F1 macro contre 0,9558 à 100 arbres. La régression logistique garde son avance avec 0,9931. Les 40 tests du backend passent avec la nouvelle vérification des prérequis. Le champ model_prediction conserve l’estimation brute. La réponse prediction exige un avis favorable du modèle et le respect des prérequis métier.
+
+## Présentation sur le poste Windows
+
+1. Dans la racine du nouveau projet, ouvrir [Swagger](https://smarthire-mlops-oumy1312.azurewebsites.net/docs). Utiliser exclusivement les six valeurs numériques de démonstration.
+2. Pour relancer la supervision locale, utiliser les commandes ci-dessous. La configuration du poste dans monitoring/.env est privée. Pour un autre poste, définir les deux variables indiquées plus haut.
+3. Ouvrir [le tableau Grafana](http://127.0.0.1:3000/d/smarthire-prod) avec le compte admin et le mot de passe local indiqué par GRAFANA_PASSWORD dans monitoring/.env. Choisir les quinze dernières minutes pour observer les requêtes.
+4. Lancer la démonstration puis consulter [Prometheus](http://127.0.0.1:9090/targets). Les compteurs sont propres au processus et repartent de zéro à chaque redémarrage.
+5. Consulter [le relevé des workflows](https://github.com/Oumy1312/smarthire-mlops/blob/tp/preuves/docs/releve.md) pour distinguer les versions ayant échoué des versions effectivement déployées.
+
+~~~powershell
+Push-Location monitoring
+docker compose -p smarthiretp up -d
+Pop-Location
+python monitoring/demo.py
+~~~
+
+Les trois règles Grafana sont évaluées sur le PC tant que Docker est actif. Aucun canal de notification externe n’a été configuré. Le workflow GitHub fournit une vérification ponctuelle après livraison. Le plan gratuit peut présenter un démarrage à froid.
+
+## Résultats du déploiement et de la reprise
+
+Les [six étapes du pipeline](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51397809523) ont réussi sur le commit 9fcf026. La [vérification après livraison](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51399407737) a confirmé la collecte des compteurs, huit panneaux Grafana et trois règles. Le [rapport PDF](SmartHire-TP-Azure.pdf) présente les résultats et les limites de la validation.
+
+Le 23 décembre 2026, l’arrêt temporaire a concerné exclusivement la Web App du TP. Les [mesures UTC](disponibilite.csv) proviennent de Prometheus et de Grafana sur le poste local. Elles indiquent la première observation de chaque changement, avec environ dix secondes entre deux lectures.
+
+| UTC | Observation |
+|---|---|
+| 17 h 53 min 45 s | Cible disponible avant arrêt |
+| 17 h 54 min 06 s | Prometheus signale up = 0 |
+| 17 h 54 min 37 s | Alerte en attente |
+| 17 h 55 min 37 s | Alerte déclenchée et redémarrage demandé |
+| 17 h 56 min 48 s | Retour à up = 1 |
+| 17 h 57 min 08 s | Alerte résolue |
+
+Les 162 secondes entre les deux changements de disponibilité comprennent la durée de l’essai, le démarrage à froid et le délai de collecte. Ce résultat ne mesure pas une garantie de disponibilité du service.

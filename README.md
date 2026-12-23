@@ -1,4 +1,8 @@
-# SmartHire
+# SmartHire · Déploiement Azure
+
+[API de démonstration](https://smarthire-mlops-oumy1312.azurewebsites.net/docs) · [Guide du TP](docs/mlops.md) · [Rapport PDF](docs/SmartHire-TP-Azure.pdf) · [Exécutions GitHub](https://github.com/Oumy1312/smarthire-mlops/actions)
+
+Le service Azure expose la prédiction à partir de six valeurs numériques. Le projet complet avec les comptes et les CV se lance localement.
 
 Plateforme d'aide au rapprochement entre entreprises et candidats. L'analyse éclaire la lecture des CV et des offres. Elle ne prend pas de décision de recrutement.
 
