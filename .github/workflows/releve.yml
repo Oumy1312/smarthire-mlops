@@ -19,6 +19,12 @@ jobs:
           github-token: ${{ github.token }}
           path: evidence
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 51399407737
+          github-token: ${{ github.token }}
+          path: supervision
+          name: monitoring-evidence
       - name: Recenser les validations du TP
         env:
           GH_TOKEN: ${{ github.token }}

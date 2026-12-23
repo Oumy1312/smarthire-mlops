@@ -56,3 +56,13 @@ if (folder / "gate.json").is_file():
     for name, acc, f1 in re.findall(r"(LogisticRegression|RandomForest) +accuracy=([0-9.]+) +f1_macro=([0-9.]+)", (folder/"training.log").read_text()):
         lines.append(f"| {name} | {float(acc):.4f} | {float(f1):.4f} |")
     Path("docs/releve.md").write_text("\n".join(lines) + "\n", encoding="utf8")
+
+monitor = Path("supervision")
+if (monitor / "status.json").is_file():
+    up = json.loads((monitor / "status.json").read_text())["data"]["result"][0]["value"][1]
+    panels = json.loads((monitor / "dashboard.json").read_text())["dashboard"]["panels"]
+    rules = json.loads((monitor / "rules.json").read_text())
+    lines.extend(["", "## Vérification après livraison", "",
+                  f"Prometheus rapporte up = {int(up)}. Grafana a chargé {len(panels)} panneaux et {len(rules)} règles.",
+                  "[Contrôle des métriques et du tableau de bord](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51399407737)."])
+    Path("docs/releve.md").write_text("\n".join(lines) + "\n", encoding="utf8")
