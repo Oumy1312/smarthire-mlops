@@ -1,4 +1,4 @@
-﻿# SmartHire et le TP intégrateur Azure
+# SmartHire et le TP intégrateur Azure
 
 Le service de démonstration expose uniquement le verdict de compatibilité. Le frontend et la gestion des CV restent dans l’application locale. Le modèle apprend à reproduire la règle de SmartHire sur 9 375 combinaisons synthétiques de cinq sous-scores et du nombre de compétences obligatoires manquantes. Il faut dépasser 0,60 et ne manquer aucune compétence obligatoire. Les mesures indiquent la fidélité à cette règle. Elles ne permettent pas de conclure à la qualité ou à l’équité d’un recrutement réel.
 
@@ -32,10 +32,12 @@ Depuis la racine, choisir un fichier de résultats neuf à chaque essai.
 $env:SMART_HIRE_JTL = "charge-$(Get-Date -Format yyyyMMddHHmmss).jtl"
 C:/jmeter/apache-jmeter-5.6.3/bin/jmeter.bat -n -t performance/test.jmx -l $env:SMART_HIRE_JTL
 python performance/check_results.py
+$env:GRAFANA_PASSWORD = [guid]::NewGuid().ToString("N")
+$env:PROM_CONFIG = "./prometheus.azure.yml"
 docker compose -p smarthiretp -f monitoring/docker-compose.yml up -d
 ~~~
 
-Vérifier la cible dans http://localhost:9090/targets puis le tableau SmartHire sur http://localhost:3000. Pour Azure, remplacer la cible locale dans monitoring/prometheus.yml par le nom DNS réel avec le schéma HTTPS et conserver le nom du job pour les requêtes Grafana.
+Vérifier la cible dans http://localhost:9090/targets puis le tableau SmartHire sur http://localhost:3000. Le compte Grafana est `admin`. Le mot de passe est celui choisi au premier lancement du volume. Pour la variante locale, utiliser `./prometheus.yml` et une API accessible depuis Docker sur le port 8000.
 
 ## Mesures du 23 décembre 2026
 
@@ -53,9 +55,13 @@ Le partage stratifié réserve 20 % à la sélection du modèle. Il manque un je
 
 ## Passage sur GitHub et Azure
 
-Le workflow ci-cd.yml démarre sur main ou master ou par lancement manuel. Le serveur SonarQube doit être accessible au runner. Définir SONAR_TOKEN et SONAR_HOST_URL dans les secrets GitHub. Le Quality Gate précède l’entraînement MLflow. Le modèle validé passe au test JMeter puis au paquet de déploiement.
+Le [premier pipeline](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51340738425) s’est arrêté à SonarQube. Le [deuxième](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51341463190) a validé le formatage, les tests, le Quality Gate, l’entraînement MLflow et JMeter. Le déploiement était désactivé pendant cet essai.
 
-Prévoir une Web App Linux Python 3.11 avec SCM_DO_BUILD_DURING_DEPLOYMENT=true. Configurer la fédération OIDC pour le dépôt et la branche de déploiement, avec un rôle de publication limité à cette application. Définir les secrets AZURE_CLIENT_ID, AZURE_TENANT_ID et AZURE_SUBSCRIPTION_ID et les variables AZURE_WEBAPP_NAME et AZURE_WEBAPP_URL (URL HTTPS sans barre finale). Sans ces variables le déploiement est ignoré.
+Le workflow ci-cd.yml valide le backend avant publication. Sans serveur externe, il crée une instance SonarQube isolée sur le runner. Ses résultats ne conservent aucun historique entre deux exécutions. Les secrets SONAR_TOKEN et SONAR_HOST_URL permettent de choisir un serveur persistant. Le scanner attend la décision du Quality Gate.
+
+Le [troisième pipeline](https://github.com/Oumy1312/smarthire-mlops/actions/runs/51343679569) cible le plan Linux F1 gratuit en Espagne Centre. Les identifiants de ressources dans .github/azure.json servent à la connexion OIDC. L’identité gh-smarthire-tp est fédérée avec la branche main du dépôt Oumy1312/smarthire-mlops. Son rôle Website Contributor porte uniquement sur la Web App. Le paquet comprend le modèle retenu et les dépendances de l’API. Le démarrage utilise app.inference:app.
+
+Le workflow Monitoring Azure démarre après un pipeline réussi. Il lance Docker Compose sur un runner temporaire, soumet deux profils synthétiques puis vérifie les deux classes, la disponibilité, le tableau Grafana et les trois règles. Les fichiers JSON figurent dans monitoring-evidence. La supervision continue nécessite de laisser tourner la pile Docker. Les alertes concernent une indisponibilité de 1 minute, un P95 supérieur à 500 ms pendant 2 minutes ou plus de 5 % d’erreurs serveur pendant 2 minutes.
 
 ## Expériences restant à documenter
 
@@ -65,5 +71,3 @@ Sur une branche de démonstration isolée, exécuter séparément les essais du 
 - Tester un Quality Gate en échec puis SMART_HIRE_MIN_F1=1.01 dans le job training et SMART_HIRE_MAX_P95_MS=1 dans performance.
 - Rétablir les seuils, vérifier le déploiement et les trois routes, puis modifier le nombre d’arbres et comparer les runs MLflow.
 - Sur la Web App de démonstration, vérifier les courbes sous charge et la détection d’une interruption contrôlée, puis confirmer le retour au vert.
-
-Aucune exécution GitHub, SonarQube, Azure ou Grafana n’est attestée par les mesures locales ci-dessus.

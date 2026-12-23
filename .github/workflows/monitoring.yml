@@ -30,7 +30,8 @@ jobs:
           url=$(jq -r .url ../.github/azure.json)
           curl -fsS --retry 6 --retry-all-errors "$url/health"
           for missing in 0 1; do
-            curl -fsS "$url/predict" -H 'Content-Type: application/json'               -d "{"technical":1,"experience":1,"education":1,"soft":1,"semantic":1,"missing_required":$missing}"               | jq -e ".prediction == (1 - $missing)"
+            payload=$(jq -n --argjson n "$missing" '{technical:1,experience:1,education:1,soft:1,semantic:1,missing_required:$n}')
+            curl -fsS "$url/predict" --json "$payload" | jq -e ".prediction == (1 - $missing)"
           done
           api=http://localhost:3000/api
           grafana() { curl -fsS -u "admin:$GRAFANA_PASSWORD" "$api/$1"; }
