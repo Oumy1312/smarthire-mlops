@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from prometheus_client import Counter
 from pydantic import BaseModel, Field
 
+from app.ml.labels import rule_label
 from app.ml.model_io import get_model
 from app.nlp.score import DECISION_WARNING, VERDICT_READY, VERDICT_REVISE
 
@@ -46,11 +47,14 @@ def predict(data: VerdictInput) -> dict[str, object]:
             data.missing_required,
         ]
     ]
-    prediction = int(model.predict(features)[0])
+    # Une estimation positive ne peut lever les prérequis de SmartHire.
+    raw_prediction = int(model.predict(features)[0])
+    prediction = min(raw_prediction, rule_label(*features[0]))
     PREDICTIONS.labels(classe=str(prediction)).inc()
     verdict = VERDICT_READY if prediction == 1 else VERDICT_REVISE
     return {
         "prediction": prediction,
+        "model_prediction": raw_prediction,
         "verdict": verdict,
         "mention": DECISION_WARNING,
     }

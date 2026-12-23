@@ -57,7 +57,7 @@ def train() -> None:
 
     models = {
         "LogisticRegression": LogisticRegression(max_iter=1000),
-        "RandomForest": RandomForestClassifier(n_estimators=100, random_state=42),
+        "RandomForest": RandomForestClassifier(n_estimators=120, random_state=42),
     }
 
     best_score = -1.0

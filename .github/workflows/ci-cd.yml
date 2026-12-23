@@ -220,6 +220,20 @@ jobs:
           client-id: ${{ steps.target.outputs.clientId }}
           tenant-id: ${{ steps.target.outputs.tenantId }}
           subscription-id: ${{ steps.target.outputs.subscriptionId }}
+      - name: Attendre que le plan gratuit soit disponible
+        env:
+          APP_NAME: ${{ steps.target.outputs.name }}
+        run: |
+          for attempt in {1..24}; do
+            state=$(az webapp show -g rg-smarthire-mlops -n "$APP_NAME" --query state -o tsv)
+            echo "$APP_NAME - $state"
+            case "$state" in
+              Running) exit 0 ;;
+              QuotaExceeded) sleep 30 ;;
+              *) exit 1 ;;
+            esac
+          done
+          exit 1
       - name: Déployer
         uses: azure/webapps-deploy@v3
         with:

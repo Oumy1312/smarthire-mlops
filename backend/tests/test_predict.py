@@ -56,6 +56,19 @@ def test_prediction_a_modifier(client):
     assert body["verdict"] == VERDICT_REVISE
 
 
+def test_prerequis_prioritaires_sur_le_modele(client):
+    scores = {key: 1 for key in PROFIL}
+    with patch("app.routers.predict.get_model") as model:
+        model.return_value.predict.return_value = [1]
+        for profil in (scores, {key: 0 for key in PROFIL}):
+            response = client.post("/predict", json=profil)
+            assert response.status_code == 200
+            body = response.json()
+            assert body["model_prediction"] == 1
+            assert body["prediction"] == 0
+            assert body["verdict"] == VERDICT_REVISE
+
+
 def test_prediction_sans_modele(client):
     with patch(
         "app.routers.predict.get_model",
