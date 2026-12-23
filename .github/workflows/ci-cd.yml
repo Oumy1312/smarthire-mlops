@@ -240,6 +240,7 @@ jobs:
           app-name: ${{ steps.target.outputs.name }}
           package: release
           resource-group-name: rg-smarthire-mlops
+          startup-command: python -m uvicorn app.inference:app --host 0.0.0.0 --port 8000
       - name: Smoke tests
         env:
           APP_URL: ${{ steps.target.outputs.url }}

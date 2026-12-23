@@ -1,5 +1,8 @@
 ﻿name: Monitoring Azure
 on:
+  push:
+    branches: [main]
+    paths: ['monitoring/**', '.github/workflows/monitoring.yml']
   workflow_run:
     workflows: ["SmartHire MLOps CI-CD"]
     types: [completed]
@@ -9,7 +12,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     defaults:
